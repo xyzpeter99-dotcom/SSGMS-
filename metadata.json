@@ -1,0 +1,5 @@
+{
+  "name": "Smart Study Group Matcher",
+  "description": "Prototype for SSGMS including profile creation, course selection, and basic matching.",
+  "requestFramePermissions": []
+}
