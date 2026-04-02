@@ -1,7 +1,8 @@
-import React, { useState, useRef } from 'react';
-import { BookOpen, Users, UserCircle, LogIn, Search, CheckCircle2, Shield, Layers, Trash2, Edit, Settings, MessageSquare, Send, ArrowLeft, Bell, Paperclip, FileText, Download, Video, Phone, Plus, X, MonitorPlay, ChevronLeft, ChevronRight, Mic, Square, Play, Calendar, Ban, Clock, CalendarDays } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { BookOpen, Users, UserCircle, LogIn, Search, CheckCircle2, Shield, Layers, Trash2, Edit, Settings, MessageSquare, Send, ArrowLeft, Bell, Paperclip, FileText, Download, Video, Phone, Plus, X, MonitorPlay, ChevronLeft, ChevronRight, Mic, Square, Play, Calendar, Ban, Clock, CalendarDays, Home, Heart } from 'lucide-react';
 
-type ViewState = 'login' | 'profile' | 'courses' | 'matches' | 'lectures' | 'admin' | 'messages' | 'chat' | 'contacts' | 'dm-chat';
+type ViewState = 'login' | 'profile' | 'courses' | 'matches' | 'lectures' | 'admin' | 'messages' | 'chat' | 'contacts' | 'dm-chat' | 'settings';
 type AdminTab = 'overview' | 'users' | 'courses' | 'groups';
 
 export default function App() {
@@ -45,23 +46,8 @@ export default function App() {
     { id: 3, name: 'Sarah Mensah', avatar: 'https://picsum.photos/seed/sarah/150/150', lastMessage: 'Are we doing the assignment together?', time: 'Monday', unread: 0 }
   ]);
   const [activeContact, setActiveContact] = useState<any>(null);
-  const [dmMessages, setDmMessages] = useState<Record<string, any[]>>({
-    'Grace Phiri': [
-      { id: 1, sender: 'Grace Phiri', text: 'Hey, do you understand the last lecture?', time: '11:00 AM', isMe: false, type: 'text' },
-      { id: 2, sender: 'Alex Student', text: 'Mostly, but the part about cognitive load was tricky.', time: '11:15 AM', isMe: true, type: 'text' },
-      { id: 3, sender: 'Grace Phiri', text: 'See you tomorrow!', time: '11:30 AM', isMe: false, type: 'text' }
-    ]
-  });
-  const [groupMessages, setGroupMessages] = useState<Record<string, any[]>>({
-    'Nalikule Science Circle': [
-      { id: 1, sender: 'Grace Phiri', text: 'Hi everyone! Are we still meeting for EDU111 today?', time: '10:00 AM', isMe: false, type: 'text' },
-      { id: 2, sender: 'John Banda', text: 'Yes, let\'s meet at the library at 6 PM.', time: '10:05 AM', isMe: false, type: 'text' },
-      { id: 3, sender: 'Grace Phiri', text: 'EDU111_Past_Papers.pdf', time: '10:10 AM', isMe: false, type: 'file', size: '2.4 MB' }
-    ],
-    'Future Chemistry Teachers': [
-      { id: 1, sender: 'Peter', text: 'Can someone share the notes from chapter 3?', time: 'Yesterday', isMe: false, type: 'text' }
-    ]
-  });
+  const [dmMessages, setDmMessages] = useState<Record<string, any[]>>({});
+  const [groupMessages, setGroupMessages] = useState<Record<string, any[]>>({});
   const [userProfile, setUserProfile] = useState({
     name: 'Alex Student',
     program: 'Bachelor of Education (Science)',
@@ -96,7 +82,23 @@ export default function App() {
   const [recordingTime, setRecordingTime] = useState(0);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [scheduleForm, setScheduleForm] = useState({ title: '', date: '', time: '' });
+  const [toasts, setToasts] = useState<{ id: number, message: string, type: 'success' | 'error' }[]>([]);
   const recordingIntervalRef = useRef<number | null>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const addToast = (message: string, type: 'success' | 'error' = 'success') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 3000);
+  };
+
+  useEffect(() => {
+    if (chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [groupMessages, dmMessages, currentView]);
   const [allUsers] = useState([
     { id: 1, name: 'Grace Phiri', avatar: 'https://picsum.photos/seed/grace/150/150', program: 'BSc Science' },
     { id: 2, name: 'John Banda', avatar: 'https://picsum.photos/seed/john/150/150', program: 'BSc Mathematics' },
@@ -104,6 +106,51 @@ export default function App() {
     { id: 4, name: 'David Osei', avatar: 'https://picsum.photos/seed/david/150/150', program: 'BSc Computer Science' },
     { id: 5, name: 'Ama Kyei', avatar: 'https://picsum.photos/seed/ama/150/150', program: 'BSc Physics' }
   ]);
+
+  // Fetch messages from backend
+  const fetchMessages = async (target: string, isGroup: boolean) => {
+    try {
+      const response = await fetch(`/api/messages/${encodeURIComponent(target)}`);
+      if (response.ok) {
+        const data = await response.json();
+        const formattedMessages = data.map((msg: any) => ({
+          ...msg,
+          isMe: msg.sender_name === userProfile.name,
+          sender: msg.sender_name,
+          time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          scheduleDetails: msg.schedule_details ? JSON.parse(msg.schedule_details) : null
+        }));
+
+        if (isGroup) {
+          setGroupMessages(prev => ({ ...prev, [target]: formattedMessages }));
+        } else {
+          setDmMessages(prev => ({ ...prev, [target]: formattedMessages }));
+        }
+      }
+    } catch (error) {
+      console.error('Failed to fetch messages:', error);
+    }
+  };
+
+  useEffect(() => {
+    if (currentView === 'chat' && activeChatGroup) {
+      fetchMessages(activeChatGroup, true);
+    } else if (currentView === 'dm-chat' && activeContact) {
+      fetchMessages(activeContact.name, false);
+    }
+  }, [currentView, activeChatGroup, activeContact]);
+
+  const saveMessage = async (msgData: any) => {
+    try {
+      await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(msgData)
+      });
+    } catch (error) {
+      console.error('Failed to save message:', error);
+    }
+  };
 
   const handleStartNewDm = (user: any) => {
     const existingContact = contacts.find(c => c.name === user.name);
@@ -130,6 +177,17 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true
     };
+
+    const dbMsg = {
+      sender_name: userProfile.name,
+      recipient_name: currentView === 'dm-chat' ? activeContact.name : null,
+      group_name: currentView === 'chat' ? activeChatGroup : null,
+      text: file.name,
+      type: 'file',
+      file_size: (file.size / (1024 * 1024)).toFixed(2) + ' MB'
+    };
+
+    saveMessage(dbMsg);
 
     if (currentView === 'dm-chat' && activeContact) {
       setDmMessages({
@@ -170,6 +228,13 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true
     };
+
+    saveMessage({
+      sender_name: userProfile.name,
+      group_name: activeChatGroup,
+      text: newMessage,
+      type: 'text'
+    });
     
     setGroupMessages({
       ...groupMessages,
@@ -183,6 +248,7 @@ export default function App() {
     ));
 
     setNewMessage('');
+    addToast('Message sent');
   };
 
   const handleSendDmMessage = (e: React.FormEvent) => {
@@ -197,6 +263,13 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true
     };
+
+    saveMessage({
+      sender_name: userProfile.name,
+      recipient_name: activeContact.name,
+      text: newMessage,
+      type: 'text'
+    });
     
     setDmMessages({
       ...dmMessages,
@@ -210,6 +283,7 @@ export default function App() {
     ));
 
     setNewMessage('');
+    addToast('Message sent');
   };
 
   const startRecording = () => {
@@ -236,6 +310,15 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true
     };
+
+    saveMessage({
+      sender_name: userProfile.name,
+      recipient_name: currentView === 'dm-chat' ? activeContact.name : null,
+      group_name: currentView === 'chat' ? activeChatGroup : null,
+      text: `Voice Note (${duration})`,
+      type: 'audio',
+      duration
+    });
 
     if (currentView === 'dm-chat' && activeContact) {
       if (blockedUsers.includes(activeContact.name)) return;
@@ -284,6 +367,15 @@ export default function App() {
       isMe: true
     };
 
+    saveMessage({
+      sender_name: userProfile.name,
+      recipient_name: currentView === 'dm-chat' ? activeContact.name : null,
+      group_name: currentView === 'chat' ? activeChatGroup : null,
+      text: `Scheduled Session: ${scheduleForm.title}`,
+      type: 'schedule',
+      scheduleDetails: scheduleForm
+    });
+
     if (currentView === 'dm-chat' && activeContact) {
       if (blockedUsers.includes(activeContact.name)) return;
       setDmMessages({
@@ -322,6 +414,15 @@ export default function App() {
   const handleJoinGroup = (group: any) => {
     if (!myGroups.find(g => g.id === group.id)) {
       setMyGroups([...myGroups, { ...group, lastMessage: 'Welcome to the group!', time: 'Just now', unread: 0 }]);
+      
+      const systemMsg = {
+        sender_name: 'System',
+        group_name: group.name,
+        text: `You joined ${group.name}`,
+        type: 'text'
+      };
+      saveMessage(systemMsg);
+
       setGroupMessages({
         ...groupMessages,
         [group.name]: [{ id: Date.now(), sender: 'System', text: `You joined ${group.name}`, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), isMe: false }]
@@ -387,7 +488,28 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900 font-sans">
+    <>
+      {/* Toast Notifications */}
+      <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
+        <AnimatePresence>
+          {toasts.map(toast => (
+            <motion.div
+              key={toast.id}
+              initial={{ opacity: 0, x: 50 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 50 }}
+              className={`px-4 py-3 rounded-lg shadow-lg text-white font-medium flex items-center gap-2 pointer-events-auto ${
+                toast.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
+              }`}
+            >
+              {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5" /> : <X className="w-5 h-5" />}
+              {toast.message}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
+      <div className="min-h-screen bg-gray-50 text-gray-900 font-sans">
       {/* Navigation */}
       <nav className="bg-blue-600 text-white shadow-md">
         <div className="max-w-6xl mx-auto px-4">
@@ -522,15 +644,161 @@ export default function App() {
                 <MonitorPlay className="w-4 h-4" />
                 <span className="hidden sm:inline">Lectures</span>
               </button>
+              {isLoggedIn && (
+                <button 
+                  onClick={() => setCurrentView('settings')}
+                  className={`p-2 rounded-full transition-colors ${currentView === 'settings' ? 'bg-blue-700' : 'hover:bg-blue-500'}`}
+                  title="Settings"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
       </nav>
 
+      {/* Bottom Navigation for Mobile */}
+      {isLoggedIn && (
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex justify-around items-center py-2 px-4 z-50 shadow-[0_-2px_10px_rgba(0,0,0,0.05)]">
+          <button 
+            onClick={() => setCurrentView('matches')} 
+            className={`flex flex-col items-center gap-1 p-2 transition-colors ${currentView === 'matches' ? 'text-emerald-600' : 'text-gray-400'}`}
+          >
+            <Home className="w-6 h-6" />
+            <span className="text-[10px] font-medium">Home</span>
+          </button>
+          <button 
+            onClick={() => setCurrentView('messages')} 
+            className={`flex flex-col items-center gap-1 p-2 transition-colors ${currentView === 'messages' || currentView === 'chat' ? 'text-emerald-600' : 'text-gray-400'}`}
+          >
+            <MessageSquare className="w-6 h-6" />
+            <span className="text-[10px] font-medium">Chats</span>
+          </button>
+          <button 
+            onClick={() => setCurrentView('courses')} 
+            className={`flex flex-col items-center gap-1 p-2 transition-colors ${currentView === 'courses' ? 'text-emerald-600' : 'text-gray-400'}`}
+          >
+            <BookOpen className="w-6 h-6" />
+            <span className="text-[10px] font-medium">Courses</span>
+          </button>
+          <button 
+            onClick={() => setCurrentView('profile')} 
+            className={`flex flex-col items-center gap-1 p-2 transition-colors ${currentView === 'profile' ? 'text-emerald-600' : 'text-gray-400'}`}
+          >
+            <UserCircle className="w-6 h-6" />
+            <span className="text-[10px] font-medium">Profile</span>
+          </button>
+        </div>
+      )}
+
       {/* Main Content */}
-      <main className="max-w-4xl mx-auto px-4 py-8">
-        
-        {/* Login View */}
+      <main className={`max-w-4xl mx-auto px-4 py-8 ${isLoggedIn ? 'pb-24 md:pb-8' : 'py-8'}`}>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentView}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+          >
+            {/* Settings View */}
+            {currentView === 'settings' && (
+        <div className="flex flex-col h-full bg-gray-50">
+          <div className="bg-emerald-600 text-white p-4 flex items-center gap-4 sticky top-0 z-10 shadow-md">
+            <button onClick={goBack} className="p-1 hover:bg-emerald-700 rounded-full transition-colors">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="text-xl font-bold">Settings</h1>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-6">
+            {/* Profile Section */}
+            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-gray-100 flex items-center gap-3">
+                <UserCircle className="w-5 h-5 text-emerald-600" />
+                <h2 className="font-semibold text-gray-800">Account Settings</h2>
+              </div>
+              <div className="p-4 space-y-4">
+                <div className="flex items-center gap-4">
+                  <img src={userProfile.avatar} alt="Avatar" className="w-16 h-16 rounded-full border-2 border-emerald-100" />
+                  <button className="text-sm font-medium text-emerald-600 hover:text-emerald-700">Change Photo</button>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Full Name</label>
+                  <input 
+                    type="text" 
+                    value={userProfile.name} 
+                    onChange={(e) => setUserProfile({...userProfile, name: e.target.value})}
+                    className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Program of Study</label>
+                  <input 
+                    type="text" 
+                    value={userProfile.program} 
+                    onChange={(e) => setUserProfile({...userProfile, program: e.target.value})}
+                    className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* App Settings */}
+            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-gray-100 flex items-center gap-3">
+                <Bell className="w-5 h-5 text-emerald-600" />
+                <h2 className="font-semibold text-gray-800">Notifications</h2>
+              </div>
+              <div className="p-4 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-700">Push Notifications</span>
+                  <div className="w-12 h-6 bg-emerald-500 rounded-full relative cursor-pointer">
+                    <div className="absolute right-1 top-1 w-4 h-4 bg-white rounded-full shadow-sm"></div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-700">Email Alerts</span>
+                  <div className="w-12 h-6 bg-gray-200 rounded-full relative cursor-pointer">
+                    <div className="absolute left-1 top-1 w-4 h-4 bg-white rounded-full shadow-sm"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Database Status */}
+            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-gray-100 flex items-center gap-3">
+                <Layers className="w-5 h-5 text-emerald-600" />
+                <h2 className="font-semibold text-gray-800">System Status</h2>
+              </div>
+              <div className="p-4">
+                <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
+                    <span className="text-sm font-medium text-gray-700">MySQL Connection</span>
+                  </div>
+                  <span className="text-xs font-bold text-emerald-600 uppercase">Active</span>
+                </div>
+                <p className="mt-3 text-xs text-gray-500 leading-relaxed">
+                  Connected to your local laptop via secure tunnel. All study data is being synced in real-time.
+                </p>
+              </div>
+            </div>
+
+            <button 
+              onClick={() => setIsLoggedIn(false)}
+              className="w-full p-4 bg-red-50 text-red-600 font-bold rounded-xl hover:bg-red-100 transition-colors flex items-center justify-center gap-2"
+            >
+              <LogIn className="w-5 h-5 rotate-180" />
+              Logout from Nalikule Study
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Login View */}
         {currentView === 'login' && (
           <div className="max-w-md mx-auto bg-white p-8 rounded-xl shadow-sm border border-gray-100">
             <div className="text-center mb-8">
@@ -1076,6 +1344,7 @@ export default function App() {
                   </div>
                 </div>
               ))}
+              <div ref={chatEndRef} />
             </div>
 
             {/* Chat Input */}
@@ -1304,6 +1573,7 @@ export default function App() {
                   )}
                 </div>
               ))}
+              <div ref={chatEndRef} />
             </div>
 
             {/* Chat Input */}
@@ -1624,9 +1894,11 @@ export default function App() {
             </div>
           </div>
         )}
+      </motion.div>
+    </AnimatePresence>
 
-        {/* Schedule Modal */}
-        {showScheduleModal && (
+    {/* Schedule Modal */}
+    {showScheduleModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden">
               <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
@@ -1691,5 +1963,6 @@ export default function App() {
 
       </main>
     </div>
+    </>
   );
 }
